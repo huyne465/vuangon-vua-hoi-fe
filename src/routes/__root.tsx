@@ -6,6 +6,7 @@ import {
   useRouter,
   HeadContent,
   Scripts,
+  useRouterState,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { Suspense, lazy, useEffect, type ReactNode } from "react";
@@ -156,13 +157,16 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  // No analytics or consent banner on admin pages.
+  const onAdmin = useRouterState({ select: (s) => s.location.pathname.startsWith("/admin") });
+  const track = !POLICY_HOME && !onAdmin;
 
   return (
     <QueryClientProvider client={queryClient}>
-      {!POLICY_HOME && <AnalyticsTracker />}
+      {track && <AnalyticsTracker />}
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
-      {!POLICY_HOME && <ConsentBanner />}
+      {track && <ConsentBanner />}
       {LazyDemoModeBanner && (
         <Suspense fallback={null}>
           <LazyDemoModeBanner />
