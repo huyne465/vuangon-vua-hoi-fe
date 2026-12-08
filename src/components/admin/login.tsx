@@ -11,8 +11,15 @@ interface Enroll {
   secret: string;
 }
 
-const msg = (e: { message?: string | undefined; status?: number | undefined } | null | undefined, fallback: string) =>
-  e?.status === 429 ? "Thao tác quá nhanh, vui lòng đợi một lúc rồi thử lại." : fallback;
+const msg = (e: { message?: string | undefined; status?: number | undefined } | null | undefined, fallback: string) => {
+  if (e?.status !== 429) return fallback;
+  // Supabase: "For security purposes, you can only request this after 14 seconds."
+  const secs = /after (\d+) seconds?/.exec(e.message ?? "")?.[1];
+  return secs ? `Mỗi email chỉ gửi được 1 mã mỗi phút. Chờ ${secs} giây rồi gửi lại.` : "Thao tác quá nhanh, vui lòng đợi một lúc rồi thử lại.";
+};
+
+/** Supabase email codes are 6–10 digits depending on project settings; TOTP is always 6. */
+const EMAIL_CODE = { min: 6, max: 10 };
 
 export function AdminLogin() {
   const navigate = useNavigate();
@@ -71,7 +78,7 @@ export function AdminLogin() {
 
   const verifyEmail = run(async () => {
     const { error: err } = await auth.verifyOtp({ email: email.trim(), token: code.trim(), type: "email" });
-    if (err) return setError(msg(err, "Mã không đúng hoặc đã hết hạn."));
+    if (err) return setError(msg(err, "Mã không đúng hoặc đã hết hạn. Dùng mã trong email mới nhất."));
     await goMfa();
   });
 
@@ -87,7 +94,7 @@ export function AdminLogin() {
     void navigate({ to: "/admin", replace: true });
   });
 
-  const codeField = (label: string, hint: string) => (
+  const codeField = (label: string, hint: string, max = 6) => (
     <Field label={label} error={error} hint={hint}>
       {(p) => (
         <input
@@ -95,8 +102,8 @@ export function AdminLogin() {
           className={`${inputCls} text-center text-lg tracking-[0.4em]`}
           inputMode="numeric"
           autoComplete="one-time-code"
-          maxLength={6}
-          pattern="\d{6}"
+          maxLength={max}
+          pattern={max === 6 ? "\\d{6}" : `\\d{${EMAIL_CODE.min},${max}}`}
           required
           autoFocus
           value={code}
@@ -128,9 +135,9 @@ export function AdminLogin() {
 
         {step === "code" && (
           <form onSubmit={verifyEmail} className="space-y-4">
-            <p className="text-sm text-[#54625E]">Nhập mã 6 số vừa gửi tới <strong>{email}</strong>.</p>
-            {codeField("Mã từ email", "6 chữ số")}
-            <Btn type="submit" busy={busy} disabled={code.length !== 6} className="w-full">Xác nhận</Btn>
+            <p className="text-sm text-[#54625E]">Nhập mã vừa gửi tới <strong>{email}</strong>.</p>
+            {codeField("Mã từ email", "Các chữ số trong email mới nhất", EMAIL_CODE.max)}
+            <Btn type="submit" busy={busy} disabled={code.length < EMAIL_CODE.min} className="w-full">Xác nhận</Btn>
             <Btn type="button" tone="plain" className="w-full" onClick={() => { setStep("email"); setError(null); }}>Dùng email khác</Btn>
           </form>
         )}
