@@ -1,0 +1,631 @@
+name: VNVH Controlled Staging Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: "Immutable 40-char commit SHA on a trusted release branch to deploy"
+        required: true
+      confirm_target:
+        description: "Type vnvh-staging to confirm Staging-only deployment (Production prohibited)"
+        required: true
+      baseline_sha:
+        description: "Optional: deployed baseline 40-char SHA for diff classification (defaults to origin/main; fail-closed if invalid)"
+        required: false
+        default: ""
+      allow_protected_deploy:
+        description: "Required for Protected Track, staged media, Public Beta, or enabling Staging reservations"
+        type: boolean
+        required: false
+        default: false
+      enable_staging_reservations:
+        description: "Enable paid reservations only on vnvh-staging, after Protected Track approval"
+        type: boolean
+        required: false
+        default: false
+      staging_mode:
+        description: "Exposure profile (Public Beta requires Protected Track approval and Reservations OFF)"
+        type: choice
+        options:
+          - private
+          - public_beta
+        required: true
+        default: private
+      enable_reservation_email:
+        description: "Prepare reservation email on Public Beta after scoped EMAIL-02 verification"
+        type: boolean
+        required: false
+        default: false
+      reservation_email_not_before:
+        description: "Approved UTC cutoff YYYY-MM-DDTHH:MM:SSZ, after historical and smoke jobs"
+        required: false
+        default: ""
+      expect_reservation_email_cron:
+        description: "Verify the separately approved hosted reservation email Cron schedule"
+        type: boolean
+        required: false
+        default: false
+      rollback_version_id:
+        description: "Optional: existing vnvh-staging Worker Version ID UUID to rollback to"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-vnvh-staging
+  cancel-in-progress: false
+
+jobs:
+  validate-and-build:
+    name: Validate SHA, CI Checks & Build Bundle (Unprivileged)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+    outputs:
+      commit_sha: ${{ steps.validate_sha.outputs.commit_sha }}
+      bag_images_enabled: ${{ steps.validate_sha.outputs.bag_images_enabled }}
+      reservations_enabled: ${{ steps.validate_sha.outputs.reservations_enabled }}
+      staging_mode: ${{ steps.validate_sha.outputs.staging_mode }}
+      baseline_sha: ${{ steps.validate_sha.outputs.baseline_sha }}
+      reservation_email_enabled: ${{ steps.validate_sha.outputs.reservation_email_enabled }}
+      reservation_email_not_before: ${{ steps.validate_sha.outputs.reservation_email_not_before }}
+      reservation_email_cron: ${{ steps.validate_sha.outputs.reservation_email_cron }}
+      track: ${{ steps.classify.outputs.track }}
+      rollback_version_id: ${{ steps.validate_rollback.outputs.rollback_version_id }}
+      bundle_archive: ${{ steps.package_bundle.outputs.bundle_archive }}
+      bundle_checksum: ${{ steps.package_bundle.outputs.bundle_checksum }}
+    steps:
+      - name: Verify trusted workflow ref and validate inputs
+        id: validate_sha
+        env:
+          WORKFLOW_REF: ${{ github.ref }}
+          INPUT_COMMIT_SHA: ${{ inputs.commit_sha }}
+          INPUT_CONFIRM_TARGET: ${{ inputs.confirm_target }}
+          INPUT_BASELINE_SHA: ${{ inputs.baseline_sha }}
+          INPUT_BAG_IMAGES_ENABLED: ${{ vars.BFF_BAG_IMAGES_ENABLED || 'false' }}
+          INPUT_RESERVATIONS_ENABLED: ${{ inputs.enable_staging_reservations }}
+          INPUT_STAGING_MODE: ${{ inputs.staging_mode }}
+          INPUT_EMAIL_ENABLED: ${{ inputs.enable_reservation_email }}
+          INPUT_EMAIL_NOT_BEFORE: ${{ inputs.reservation_email_not_before }}
+          INPUT_EMAIL_CRON: ${{ inputs.expect_reservation_email_cron }}
+          INPUT_ALLOW_PROTECTED: ${{ inputs.allow_protected_deploy }}
+          INPUT_ROLLBACK_VERSION_ID: ${{ inputs.rollback_version_id }}
+        run: |
+          if [ "$WORKFLOW_REF" != "refs/heads/main" ]; then
+            echo "::error::Deployment aborted. Controlled Staging Deploy must run from trusted ref refs/heads/main (got $WORKFLOW_REF)."
+            exit 1
+          fi
+          if [ "$INPUT_CONFIRM_TARGET" != "vnvh-staging" ]; then
+            echo "::error::Deployment aborted. confirm_target must equal 'vnvh-staging'."
+            exit 1
+          fi
+          if ! [[ "$INPUT_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Deployment aborted. commit_sha must be a 40-character lowercase hex SHA."
+            exit 1
+          fi
+          if [ -n "$INPUT_BASELINE_SHA" ] && ! [[ "$INPUT_BASELINE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Deployment aborted. baseline_sha must be empty or a 40-character lowercase hex SHA."
+            exit 1
+          fi
+          if [ -n "$INPUT_ROLLBACK_VERSION_ID" ] && ! [[ "$INPUT_ROLLBACK_VERSION_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+            echo "::error::Rollback aborted. rollback_version_id must be a valid UUID."
+            exit 1
+          fi
+          if [ "$INPUT_BAG_IMAGES_ENABLED" != "true" ] && [ "$INPUT_BAG_IMAGES_ENABLED" != "false" ]; then
+            echo "::error::BFF_BAG_IMAGES_ENABLED must be true or false."
+            exit 1
+          fi
+          if [ "$INPUT_RESERVATIONS_ENABLED" != "true" ] && [ "$INPUT_RESERVATIONS_ENABLED" != "false" ]; then
+            echo "::error::enable_staging_reservations must be true or false."
+            exit 1
+          fi
+          if [ "$INPUT_RESERVATIONS_ENABLED" = "true" ] && [ -n "$INPUT_ROLLBACK_VERSION_ID" ]; then
+            echo "::error::A rollback restores an existing Worker version. Leave enable_staging_reservations=false."
+            exit 1
+          fi
+          case "$INPUT_STAGING_MODE" in
+            private|public_beta) ;;
+            *) echo "::error::staging_mode must be private or public_beta."; exit 1 ;;
+          esac
+          if [ "$INPUT_STAGING_MODE" = "public_beta" ] && [ -z "$INPUT_BASELINE_SHA" ]; then
+            echo "::error::Public Beta requires the actual deployed baseline_sha."
+            exit 1
+          fi
+          if [ "$INPUT_STAGING_MODE" = "public_beta" ] && [ "$INPUT_RESERVATIONS_ENABLED" = "true" ] && [ "$INPUT_ALLOW_PROTECTED" != "true" ]; then
+            echo "::error::Enabling Public Beta reservations requires allow_protected_deploy=true."
+            exit 1
+          fi
+          for flag in "$INPUT_EMAIL_ENABLED" "$INPUT_EMAIL_CRON"; do
+            if [ "$flag" != "true" ] && [ "$flag" != "false" ]; then
+              echo "::error::Email and Cron inputs must be true or false."
+              exit 1
+            fi
+          done
+          if [ "$INPUT_EMAIL_ENABLED" = "true" ]; then
+            if [ "$INPUT_STAGING_MODE" != "public_beta" ] || [ -n "$INPUT_ROLLBACK_VERSION_ID" ] ||
+               ! [[ "$INPUT_EMAIL_NOT_BEFORE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
+              echo "::error::Reservation email requires Public Beta, explicit cutoff and no rollback."
+              exit 1
+            fi
+          elif [ "$INPUT_EMAIL_CRON" != "false" ] || [ -n "$INPUT_EMAIL_NOT_BEFORE" ]; then
+            echo "::error::Email OFF requires Cron OFF and an empty cutoff."
+            exit 1
+          fi
+          echo "reservation_email_enabled=$INPUT_EMAIL_ENABLED" >> "$GITHUB_OUTPUT"
+          echo "reservation_email_cron=$INPUT_EMAIL_CRON" >> "$GITHUB_OUTPUT"
+          echo "reservation_email_not_before=$INPUT_EMAIL_NOT_BEFORE" >> "$GITHUB_OUTPUT"
+          echo "staging_mode=$INPUT_STAGING_MODE" >> "$GITHUB_OUTPUT"
+          echo "reservations_enabled=$INPUT_RESERVATIONS_ENABLED" >> "$GITHUB_OUTPUT"
+          echo "bag_images_enabled=$INPUT_BAG_IMAGES_ENABLED" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$INPUT_COMMIT_SHA" >> "$GITHUB_OUTPUT"
+          echo "baseline_sha=$INPUT_BASELINE_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Export validated rollback version id
+        id: validate_rollback
+        env:
+          INPUT_ROLLBACK_VERSION_ID: ${{ inputs.rollback_version_id }}
+        run: echo "rollback_version_id=$INPUT_ROLLBACK_VERSION_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout trusted refs and verify commit ancestry
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          clean: true
+
+      - name: Verify commit belongs to an explicitly trusted release branch
+        env:
+          TARGET_SHA: ${{ steps.validate_sha.outputs.commit_sha }}
+        run: |
+          git cat-file -e "${TARGET_SHA}^{commit}"
+          TRUSTED=false
+          for branch in origin/main origin/feat/v10-3-warm-genz-design-lab; do
+            if git rev-parse --verify "$branch" >/dev/null 2>&1; then
+              if git merge-base --is-ancestor "$TARGET_SHA" "$branch"; then
+                echo "Verified $TARGET_SHA is an ancestor of trusted ref $branch"
+                TRUSTED=true
+                break
+              fi
+            fi
+          done
+          if [ "$TRUSTED" != "true" ]; then
+            echo "::error::Commit $TARGET_SHA is not on an explicitly trusted release branch (main or feat/v10-3-warm-genz-design-lab)."
+            exit 1
+          fi
+
+      - name: Verify all 3 required jobs passed in the SAME trusted VNVH CI run for exact SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ steps.validate_sha.outputs.commit_sha }}
+        run: |
+          node -e '
+            const repo = process.env.REPO;
+            const sha = process.env.TARGET_SHA;
+            const token = process.env.GH_TOKEN;
+            const headers = {
+              Authorization: `Bearer ${token}`,
+              Accept: "application/vnd.github+json",
+              "User-Agent": "vnvh-deploy-guard"
+            };
+            const requiredJobs = [
+              "Classify Release Track",
+              "Typecheck, Vitest & Cloudflare Build",
+              "Playwright Browser Regression (Isolated Fixtures)",
+            ];
+            (async () => {
+              const wfRes = await fetch(`https://api.github.com/repos/${repo}/actions/runs?head_sha=${sha}&status=completed&per_page=50`, { headers });
+              if (!wfRes.ok) {
+                console.error("Failed to query workflow runs:", wfRes.status);
+                process.exit(1);
+              }
+              const wfData = await wfRes.json();
+              const candidateRuns = (wfData.workflow_runs || []).filter(
+                (w) => w.path === ".github/workflows/ci.yml" && w.head_sha === sha && w.conclusion === "success"
+              );
+              if (candidateRuns.length === 0) {
+                console.error(`Missing passing .github/workflows/ci.yml workflow run for exact SHA ${sha}`);
+                process.exit(1);
+              }
+
+              let verifiedRun = null;
+              for (const run of candidateRuns) {
+                const jobsRes = await fetch(`https://api.github.com/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`, { headers });
+                if (!jobsRes.ok) continue;
+                const jobsData = await jobsRes.json();
+                const jobs = jobsData.jobs || [];
+                const allPassed = requiredJobs.every((jobName) =>
+                  jobs.some(
+                    (j) =>
+                      j.name === jobName &&
+                      j.head_sha === sha &&
+                      j.status === "completed" &&
+                      j.conclusion === "success"
+                  )
+                );
+                if (allPassed) {
+                  verifiedRun = run;
+                  break;
+                }
+              }
+
+              if (!verifiedRun) {
+                console.error(`No single .github/workflows/ci.yml run had all 3 required jobs passing for ${sha}`);
+                process.exit(1);
+              }
+              console.log(`Verified single trusted CI run ${verifiedRun.id} with all 3 passing jobs for ${sha}`);
+            })();
+          '
+
+      - name: Classify full diff between deployed baseline and target SHA (fail closed)
+        id: classify
+        env:
+          TARGET_SHA: ${{ steps.validate_sha.outputs.commit_sha }}
+          EXPLICIT_BASELINE: ${{ steps.validate_sha.outputs.baseline_sha }}
+          ALLOW_PROTECTED: ${{ inputs.allow_protected_deploy }}
+          STAGING_MODE: ${{ steps.validate_sha.outputs.staging_mode }}
+          BAG_IMAGES_ENABLED: ${{ steps.validate_sha.outputs.bag_images_enabled }}
+          RESERVATIONS_ENABLED: ${{ steps.validate_sha.outputs.reservations_enabled }}
+          ROLLBACK_ID: ${{ steps.validate_rollback.outputs.rollback_version_id }}
+        run: |
+          BASE_SHA=""
+          if [ -n "$EXPLICIT_BASELINE" ]; then
+            if git cat-file -e "${EXPLICIT_BASELINE}^{commit}" 2>/dev/null && git merge-base --is-ancestor "$EXPLICIT_BASELINE" "$TARGET_SHA"; then
+              BASE_SHA="$EXPLICIT_BASELINE"
+            fi
+          elif git rev-parse --verify origin/main >/dev/null 2>&1; then
+            CANDIDATE_BASE=$(git rev-parse origin/main)
+            if git merge-base --is-ancestor "$CANDIDATE_BASE" "$TARGET_SHA"; then
+              BASE_SHA="$CANDIDATE_BASE"
+            fi
+          fi
+
+          if [ "$STAGING_MODE" = "public_beta" ] || [ "$RESERVATIONS_ENABLED" = "true" ]; then
+            echo "Public Beta and Staging reservation activation require Protected Track, including for the same SHA."
+            TRACK="protected"
+            echo "track=protected" >> "$GITHUB_OUTPUT"
+          elif [ -z "$BASE_SHA" ]; then
+            echo "Baseline cannot be reliably established; failing closed to Protected Track."
+            TRACK="protected"
+            echo "track=protected" >> "$GITHUB_OUTPUT"
+          else
+            CI_REQUIRE_BASE=true CI_BASE_REF="$BASE_SHA" CI_HEAD_REF="$TARGET_SHA" node scripts/ci/classify-changes.mjs
+            TRACK=$(grep '^track=' "$GITHUB_OUTPUT" | tail -n1 | cut -d= -f2)
+          fi
+
+          if [ "$ALLOW_PROTECTED" != "true" ] && {
+            [ "$STAGING_MODE" = "public_beta" ] ||
+              { [ -z "$ROLLBACK_ID" ] && { [ "$TRACK" = "protected" ] || [ "$BAG_IMAGES_ENABLED" = "true" ]; }; }
+          }; then
+            echo "::error::Protected Track, an unresolved baseline, image activation, Public Beta, or Staging reservation activation requires allow_protected_deploy=true after manual security/DB review. Database migrations are never auto-deployed."
+            exit 1
+          fi
+
+      - name: Checkout exact immutable commit SHA cleanly
+        if: ${{ steps.validate_rollback.outputs.rollback_version_id == '' }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.validate_sha.outputs.commit_sha }}
+          fetch-depth: 1
+          clean: true
+
+      - name: Setup Bun
+        if: ${{ steps.validate_rollback.outputs.rollback_version_id == '' }}
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Setup Node.js
+        if: ${{ steps.validate_rollback.outputs.rollback_version_id == '' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Build clean Cloudflare Worker bundle (no Cloudflare secrets)
+        if: ${{ steps.validate_rollback.outputs.rollback_version_id == '' }}
+        env:
+          NITRO_PRESET: cloudflare_module
+          STAGING_MODE: ${{ steps.validate_sha.outputs.staging_mode }}
+          RESERVATION_EMAIL_ENABLED: ${{ steps.validate_sha.outputs.reservation_email_enabled }}
+          RESERVATION_EMAIL_NOT_BEFORE: ${{ steps.validate_sha.outputs.reservation_email_not_before }}
+          RESERVATION_EMAIL_CRON: ${{ steps.validate_sha.outputs.reservation_email_cron }}
+          BFF_BAG_IMAGES_ENABLED: ${{ steps.validate_sha.outputs.bag_images_enabled }}
+          BFF_RESERVATIONS_ENABLED: ${{ steps.validate_sha.outputs.reservations_enabled }}
+          ALLOW_PUBLIC_BETA_RESERVATIONS: ${{ steps.validate_sha.outputs.reservations_enabled == 'true' && inputs.allow_protected_deploy == true && 'true' || 'false' }}
+          VITE_ANALYTICS_ENV: staging
+          VITE_POSTHOG_HOST: https://us.i.posthog.com
+          VITE_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
+        run: |
+          if [ -n "$VITE_POSTHOG_KEY" ]; then
+            if [[ "$VITE_POSTHOG_KEY" == phx_* ]] || [[ "$VITE_POSTHOG_KEY" != phc_* ]]; then
+              echo "::error::VITE_POSTHOG_KEY must be a client Project API Key (phc_*), never a Personal API Key (phx_*)."
+              exit 1
+            fi
+            echo "VITE_POSTHOG_KEY configured for Staging build (phc_* client token)."
+          else
+            echo "VITE_POSTHOG_KEY is unset; Staging build will keep PostHog analytics safely disabled (fail-closed)."
+          fi
+          bun install --frozen-lockfile
+          npm run build
+          node scripts/ci/generate-staging-wrangler.mjs
+
+      - name: Package .output into checksummed archive
+        id: package_bundle
+        if: ${{ steps.validate_rollback.outputs.rollback_version_id == '' }}
+        env:
+          TARGET_SHA: ${{ steps.validate_sha.outputs.commit_sha }}
+        run: |
+          mkdir -p dist-artifact
+          ARCHIVE_NAME="vnvh-staging-bundle-${TARGET_SHA}.tar.gz"
+          CHECKSUM_NAME="${ARCHIVE_NAME}.sha256"
+          tar -czf "dist-artifact/${ARCHIVE_NAME}" -C .output .
+          (cd dist-artifact && sha256sum "${ARCHIVE_NAME}" > "${CHECKSUM_NAME}")
+          echo "bundle_archive=${ARCHIVE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "bundle_checksum=${CHECKSUM_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload verified staging bundle archive and checksum
+        if: ${{ steps.validate_rollback.outputs.rollback_version_id == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: vnvh-staging-bundle-${{ steps.validate_sha.outputs.commit_sha }}
+          path: dist-artifact/
+          retention-days: 3
+
+  deploy:
+    name: Deploy Artifact to vnvh-staging
+    needs: validate-and-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Checkout exposure verifier from the trusted workflow SHA
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify Staging exposure before changing traffic
+        env:
+          STAGING_MODE: ${{ needs.validate-and-build.outputs.staging_mode }}
+          EXPECTED_RESERVATIONS_ENABLED: ${{ needs.validate-and-build.outputs.reservations_enabled }}
+          RESERVATION_EMAIL_CRON: ${{ needs.validate-and-build.outputs.reservation_email_cron }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/ci/verify-staging-exposure.mjs before
+
+      - name: Record pre-deploy vnvh-staging Worker version (rollback target)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          echo "### Pre-deploy Worker state (vnvh-staging)" >> "$GITHUB_STEP_SUMMARY"
+          npx --yes wrangler@4.168.0 deployments list --name vnvh-staging | tail -n 12 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify the live Public Beta rollback baseline
+        if: ${{ needs.validate-and-build.outputs.staging_mode == 'public_beta' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BASELINE_SHA: ${{ needs.validate-and-build.outputs.baseline_sha }}
+          EXPECTED_BAG_IMAGES_ENABLED: ${{ needs.validate-and-build.outputs.bag_images_enabled }}
+        run: |
+          if STATUS_JSON=$(npx --yes wrangler@4.168.0 deployments status --name vnvh-staging --json 2>/dev/null); then
+            SELECTION=$(printf '%s' "$STATUS_JSON" | node scripts/ci/verify-public-beta-baseline.mjs select)
+          else
+            LIST_JSON=$(npx --yes wrangler@4.168.0 deployments list --name vnvh-staging --json)
+            SELECTION=$(printf '%s' "$LIST_JSON" | node scripts/ci/verify-public-beta-baseline.mjs select)
+          fi
+          read -r SELECTED_DEPLOYMENT ACTIVE_VERSION <<< "$SELECTION"
+          npx --yes wrangler@4.168.0 versions view "$ACTIVE_VERSION" --name vnvh-staging --json | \
+            node scripts/ci/verify-public-beta-baseline.mjs verify "$SELECTED_DEPLOYMENT" "$ACTIVE_VERSION"
+
+      - name: Validate and execute non-interactive rollback
+        if: ${{ needs.validate-and-build.outputs.rollback_version_id != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ROLLBACK_ID: ${{ needs.validate-and-build.outputs.rollback_version_id }}
+          STAGING_MODE: ${{ needs.validate-and-build.outputs.staging_mode }}
+        run: |
+          if [ "$STAGING_MODE" = "public_beta" ]; then
+            npx --yes wrangler@4.168.0 versions view "$ROLLBACK_ID" --name vnvh-staging --json | node -e '
+              const version = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+              const vars = Object.fromEntries(version.resources.bindings
+                .filter((binding) => binding.type === "plain_text")
+                .map((binding) => [binding.name, binding.text]));
+              if (vars.BFF_APP_ENV !== "staging" ||
+                  vars.BFF_APP_ORIGIN !== "https://staging.vuangonvuahoi.id.vn" ||
+                  vars.BFF_SUPABASE_PROJECT_REF !== "hcwojuuunylyevedibsw" ||
+                  vars.BFF_SUPABASE_URL !== "https://hcwojuuunylyevedibsw.supabase.co" ||
+                  vars.BFF_RESERVATIONS_ENABLED !== "false" ||
+                  vars.BFF_RESERVATION_EMAIL_ENABLED !== "false" ||
+                  ![undefined, "false"].includes(vars.BFF_LOYALTY_ENABLED)) {
+                throw new Error("Rollback version is incompatible with closed Public Beta");
+              }
+            '
+          else
+            npx --yes wrangler@4.168.0 versions view "$ROLLBACK_ID" --name vnvh-staging >/dev/null
+          fi
+          npx --yes wrangler@4.168.0 rollback "$ROLLBACK_ID" --name vnvh-staging --message "CI Staging rollback to $ROLLBACK_ID" --yes
+
+      - name: Download verified staging bundle archive
+        if: ${{ needs.validate-and-build.outputs.rollback_version_id == '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: vnvh-staging-bundle-${{ needs.validate-and-build.outputs.commit_sha }}
+          path: dist-artifact/
+
+      - name: Verify archive checksum, inspect contents, and validate Staging config independently
+        if: ${{ needs.validate-and-build.outputs.rollback_version_id == '' }}
+        env:
+          ARCHIVE_NAME: ${{ needs.validate-and-build.outputs.bundle_archive }}
+          CHECKSUM_NAME: ${{ needs.validate-and-build.outputs.bundle_checksum }}
+          EXPECTED_BAG_IMAGES_ENABLED: ${{ needs.validate-and-build.outputs.bag_images_enabled }}
+          EXPECTED_RESERVATIONS_ENABLED: ${{ needs.validate-and-build.outputs.reservations_enabled }}
+          EXPECTED_STAGING_MODE: ${{ needs.validate-and-build.outputs.staging_mode }}
+          EXPECTED_EMAIL_ENABLED: ${{ needs.validate-and-build.outputs.reservation_email_enabled }}
+          EXPECTED_EMAIL_NOT_BEFORE: ${{ needs.validate-and-build.outputs.reservation_email_not_before }}
+          EXPECTED_EMAIL_CRON: ${{ needs.validate-and-build.outputs.reservation_email_cron }}
+        run: |
+          (cd dist-artifact && sha256sum -c "$CHECKSUM_NAME")
+          tar -tzf "dist-artifact/${ARCHIVE_NAME}" > archive-contents.txt
+          tar -tvzf "dist-artifact/${ARCHIVE_NAME}" > archive-verbose.txt
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const paths = fs.readFileSync("archive-contents.txt", "utf8").split(/\r?\n/).filter(Boolean);
+            const verbose = fs.readFileSync("archive-verbose.txt", "utf8").split(/\r?\n/).filter(Boolean);
+            if (!paths.length || !verbose.length) throw new Error("Empty archive");
+            for (const line of verbose) {
+              if (line[0] !== "-" && line[0] !== "d") {
+                throw new Error(`Unsafe archive entry type: ${line}`);
+              }
+            }
+            let hasEntry = false, hasCfg = false, hasPub = false;
+            for (const entry of paths) {
+              if (entry.includes("\0") || entry.includes("\\") || entry.startsWith("/")) {
+                throw new Error(`Unsafe archive path: ${entry}`);
+              }
+              if (entry.split("/").includes("..")) {
+                throw new Error(`Parent traversal segment forbidden: ${entry}`);
+              }
+              const norm = path.posix.normalize(entry.replace(/^\.\//, ""));
+              if (norm === ".." || norm.startsWith("../") || norm.startsWith("/")) {
+                throw new Error(`Path escapes destination: ${entry}`);
+              }
+              if (norm === "server/index.mjs") hasEntry = true;
+              if (norm === "server/wrangler.staging.ci.json") hasCfg = true;
+              if (norm === "public" || norm.startsWith("public/")) hasPub = true;
+            }
+            if (!hasEntry || !hasCfg || !hasPub) {
+              throw new Error(`Missing required bundle entries (${hasEntry}, ${hasCfg}, ${hasPub})`);
+            }
+            console.log(`Validated ${paths.length} safe archive entries.`);
+          '
+          mkdir -p .output
+          tar -xzf "dist-artifact/${ARCHIVE_NAME}" -C .output --no-same-owner --no-same-permissions
+          test -f .output/server/index.mjs
+          test -d .output/public
+          node -e '
+            const fs = require("node:fs");
+            const cfg = JSON.parse(fs.readFileSync(".output/server/wrangler.staging.ci.json", "utf8"));
+            const policy = JSON.parse(cfg.vars.BFF_TARGET_POLICY);
+            const expectedRoutes = [{ pattern: "staging.vuangonvuahoi.id.vn", custom_domain: true }];
+            const mode = process.env.EXPECTED_STAGING_MODE;
+            const { EXPECTED_EMAIL_ENABLED: email, EXPECTED_EMAIL_NOT_BEFORE: cutoff, EXPECTED_EMAIL_CRON: cron } = process.env;
+            const checks = [
+              ["private", "public_beta"].includes(mode),
+              cfg.name === "vnvh-staging",
+              cfg.main === "index.mjs",
+              cfg.assets?.binding === "ASSETS",
+              cfg.assets?.directory === "../public",
+              cfg.workers_dev === (mode === "private"),
+              mode === "private" ? cfg.preview_urls === undefined : cfg.preview_urls === false,
+              JSON.stringify(cfg.routes) === JSON.stringify(expectedRoutes),
+              cfg.no_bundle === true,
+              cfg.vars.BFF_APP_ENV === "staging",
+              cfg.vars.BFF_APP_ORIGIN === "https://staging.vuangonvuahoi.id.vn",
+              cfg.vars.BFF_SUPABASE_URL === "https://hcwojuuunylyevedibsw.supabase.co",
+              cfg.vars.BFF_SUPABASE_PROJECT_REF === "hcwojuuunylyevedibsw",
+              cfg.vars.BFF_COOKIE_SECURE === "true",
+              cfg.vars.BFF_CUSTOMER_AUTH_ENABLED === "true",
+              cfg.vars.BFF_AUTHORIZATION_RPC_ENABLED === "true",
+              cfg.vars.BFF_ADMIN_LITE_ENABLED === "true",
+              cfg.vars.BFF_PICKUP_ENABLED === "true",
+              ["false", "true"].includes(process.env.EXPECTED_BAG_IMAGES_ENABLED),
+              cfg.vars.BFF_BAG_IMAGES_ENABLED === process.env.EXPECTED_BAG_IMAGES_ENABLED,
+              ["false", "true"].includes(process.env.EXPECTED_RESERVATIONS_ENABLED),
+              cfg.vars.BFF_RESERVATIONS_ENABLED === process.env.EXPECTED_RESERVATIONS_ENABLED,
+              ["false", "true"].includes(email) && ["false", "true"].includes(cron),
+              cfg.vars.BFF_RESERVATION_EMAIL_ENABLED === email,
+              email === "true"
+                ? mode === "public_beta" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(cutoff) &&
+                  new Date(cutoff).toISOString() === cutoff.replace("Z", ".000Z") &&
+                  cfg.vars.BFF_RESERVATION_EMAIL_NOT_BEFORE === cutoff
+                : !cutoff && !("BFF_RESERVATION_EMAIL_NOT_BEFORE" in cfg.vars) && cron === "false",
+              cfg.vars.BFF_LOYALTY_ENABLED === "false",
+              cron === "true"
+                ? JSON.stringify(cfg.triggers) === JSON.stringify({ crons: ["*/2 * * * *"] })
+                : cfg.triggers === undefined,
+              Array.isArray(policy.productionProjectRefs) && policy.productionProjectRefs.includes("avyotdmwfxwqnjtplxuj"),
+              Array.isArray(policy.approvedTargets) &&
+                policy.approvedTargets.length === 1 &&
+                policy.approvedTargets[0].environment === "staging" &&
+                policy.approvedTargets[0].projectRef === "hcwojuuunylyevedibsw" &&
+                policy.approvedTargets[0].origin === "https://hcwojuuunylyevedibsw.supabase.co",
+            ];
+            if (!checks.every(Boolean)) {
+              console.error("Staging bundle config validation failed.");
+              process.exit(1);
+            }
+            console.log("Verified vnvh-staging bundle integrity, routes, bindings, entrypoint, and safety flags.");
+          '
+
+      - name: Upload Worker version and promote 100% traffic (version-only, no triggers deploy)
+        id: version_deploy
+        if: ${{ needs.validate-and-build.outputs.rollback_version_id == '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TARGET_SHA: ${{ needs.validate-and-build.outputs.commit_sha }}
+          TRACK: ${{ needs.validate-and-build.outputs.track }}
+          STAGING_MODE: ${{ needs.validate-and-build.outputs.staging_mode }}
+          RESERVATIONS_ENABLED: ${{ needs.validate-and-build.outputs.reservations_enabled }}
+          RESERVATION_EMAIL_ENABLED: ${{ needs.validate-and-build.outputs.reservation_email_enabled }}
+        run: |
+          UPLOAD_LOG=$(mktemp)
+          npx --yes wrangler@4.168.0 versions upload \
+            --config .output/server/wrangler.staging.ci.json \
+            --tag "$TARGET_SHA" \
+            --message "Controlled CI Staging deploy ($TARGET_SHA, track=$TRACK)" | tee "$UPLOAD_LOG"
+
+          UPLOADED_VERSION_ID=$(grep -Eo '(Worker )?Version ID:[[:space:]]*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' "$UPLOAD_LOG" | grep -Eo '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | tail -n 1)
+          if ! [[ "$UPLOADED_VERSION_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+            echo "::error::Failed to capture a valid uploaded Worker Version ID."
+            exit 1
+          fi
+
+          if [ "$RESERVATION_EMAIL_ENABLED" = "true" ]; then
+            npx --yes wrangler@4.168.0 versions view "$UPLOADED_VERSION_ID" --name vnvh-staging --json | node -e '
+              const bindings = JSON.parse(require("node:fs").readFileSync(0, "utf8")).resources.bindings;
+              if (!["BFF_EMAIL_SUPABASE_SECRET_KEY", "BFF_RESEND_API_KEY", "BFF_RESERVATION_EMAIL_FROM"]
+                  .every((name) => bindings.some((binding) => binding.name === name && binding.type === "secret_text"))) {
+                throw new Error("Reservation Email runtime bindings are incomplete");
+              }
+            '
+          else
+            npx --yes wrangler@4.168.0 versions view "$UPLOADED_VERSION_ID" --name vnvh-staging
+          fi
+          npx --yes wrangler@4.168.0 versions deploy "${UPLOADED_VERSION_ID}@100" \
+            --name vnvh-staging \
+            --message "Controlled CI Staging deploy ($TARGET_SHA, track=$TRACK)" \
+            --yes
+
+          PREVIEW_URL=$(grep -Eo 'https://[a-zA-Z0-9-]+-vnvh-staging\.namhair14\.workers\.dev' "$UPLOAD_LOG" | head -n 1 || true)
+          echo "uploaded_version_id=${UPLOADED_VERSION_ID}" >> "$GITHUB_OUTPUT"
+          echo "### Post-deploy Worker state (commit $TARGET_SHA)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Staging mode: $STAGING_MODE" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Staging reservations: $RESERVATIONS_ENABLED" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Promoted Version ID (100%): \`${UPLOADED_VERSION_ID}\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$STAGING_MODE" = "private" ] && [ -n "$PREVIEW_URL" ]; then
+            PREVIEW_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "$PREVIEW_URL" || echo "ERR")
+            echo "- Version Preview URL: ${PREVIEW_URL} (HTTP ${PREVIEW_STATUS})" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          npx --yes wrangler@4.168.0 deployments list --name vnvh-staging | tail -n 12 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify deployed Staging exposure and anonymous API contract
+        env:
+          STAGING_MODE: ${{ needs.validate-and-build.outputs.staging_mode }}
+          EXPECTED_RESERVATIONS_ENABLED: ${{ needs.validate-and-build.outputs.reservations_enabled }}
+          RESERVATION_EMAIL_CRON: ${{ needs.validate-and-build.outputs.reservation_email_cron }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/ci/verify-staging-exposure.mjs after
