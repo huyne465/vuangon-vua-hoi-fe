@@ -23,13 +23,14 @@ export const policies: PolicyDoc = {
         {
           "t": "ul",
           "items": [
-            "Account information: email address, phone number (if you sign in with your phone), display name.",
+            "Account information: email address, display name and a phone number the store can call when you come to collect your bag.",
             "One-time passwords (OTP): used only to sign you in; they expire within minutes and are not stored long term.",
             "Order information: reserved bags, quantity, store, pickup window, ticket code, pickup status, cancellation and no-show history.",
             "Payment information: amount, transaction ID and transaction status returned by the payment gateway. We do not collect or store your bank account number, card number or banking password.",
             "Location: only with your permission, to show nearby stores and distance. You can turn location access off at any time in your device settings.",
             "Reviews: star ratings and comments you submit after pickup.",
             "Technical data: device type, operating system, app version, push notification token and crash logs, used to run the service and fix errors.",
+            "Bag issue reports: the photo and description you send when a bag is spoiled, incomplete or not as described, used to verify the report and refund you.",
             "For store accounts: store name and address, representative details, business licence or tax code, payout bank account, product photos."
           ]
         },
@@ -78,6 +79,7 @@ export const policies: PolicyDoc = {
             "The store you reserve from: display name, ticket code, quantity and pickup window, so they can hand over the right bag.",
             "VNPAY payment gateway: amount and order ID to process the transaction.",
             "Infrastructure providers: servers and image storage, OTP email delivery, push notifications (Firebase Cloud Messaging / Apple Push Notification service).",
+            "OpenStreetMap maps: when you open the map, the app loads map tiles for the area you view from OpenStreetMap servers; they receive your IP address and the map area loaded, not your precise location or account details.",
             "Competent authorities, when required by law."
           ]
         },

@@ -23,12 +23,13 @@ export const policies: PolicyDoc = {
         {
           "t": "ul",
           "items": [
-            "Thông tin tài khoản: email, số điện thoại (nếu bạn dùng đăng nhập bằng số điện thoại), tên hiển thị.",
+            "Thông tin tài khoản: email, tên hiển thị và số điện thoại để cửa hàng liên hệ khi bạn đến nhận túi.",
             "Mã xác thực OTP: chỉ dùng để đăng nhập, hết hạn sau vài phút và không được lưu lâu dài.",
             "Thông tin đơn hàng: túi đã giữ, số lượng, cửa hàng, khung giờ nhận, mã vé, trạng thái nhận túi, lịch sử hủy và không đến nhận.",
             "Thông tin thanh toán: số tiền, mã giao dịch và trạng thái giao dịch do cổng thanh toán gửi về. Chúng tôi không thu thập và không lưu số tài khoản, số thẻ hay mật khẩu ngân hàng của bạn.",
             "Vị trí: chỉ khi bạn cho phép, dùng để hiển thị cửa hàng gần bạn và khoảng cách. Bạn có thể tắt quyền vị trí bất cứ lúc nào trong cài đặt thiết bị.",
             "Đánh giá: số sao và nhận xét bạn gửi sau khi nhận túi.",
+            "Báo lỗi túi: ảnh và mô tả bạn gửi khi báo túi bị hư, thiếu hoặc khác mô tả, dùng để xác minh và hoàn tiền.",
             "Dữ liệu kỹ thuật: loại thiết bị, hệ điều hành, phiên bản ứng dụng, mã thông báo đẩy (push token), nhật ký lỗi, dùng để vận hành và sửa lỗi.",
             "Với tài khoản cửa hàng: tên và địa chỉ cửa hàng, thông tin người đại diện, giấy phép kinh doanh hoặc mã số thuế, tài khoản ngân hàng nhận tiền, ảnh món."
           ]
@@ -78,6 +79,7 @@ export const policies: PolicyDoc = {
             "Cửa hàng bạn đặt túi: tên hiển thị, mã vé, số lượng và khung giờ nhận, để giao đúng túi cho bạn.",
             "Cổng thanh toán VNPAY: số tiền và mã đơn hàng để xử lý giao dịch.",
             "Nhà cung cấp hạ tầng: máy chủ và lưu trữ ảnh, gửi email OTP, gửi thông báo đẩy (Firebase Cloud Messaging / Apple Push Notification service).",
+            "Bản đồ OpenStreetMap: khi bạn mở bản đồ, ứng dụng tải ảnh bản đồ của khu vực đang xem từ máy chủ OpenStreetMap; máy chủ này nhận địa chỉ IP của bạn và vùng bản đồ được tải, không nhận vị trí chính xác hay thông tin tài khoản.",
             "Cơ quan nhà nước có thẩm quyền, khi pháp luật yêu cầu."
           ]
         },
