@@ -10,7 +10,6 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AdminRouteImport } from './routes/_admin'
 import { Route as AccountDeletionRouteImport } from './routes/account-deletion'
 import { Route as ExploreRouteImport } from './routes/explore'
 import { Route as MyReservationsRouteImport } from './routes/my-reservations'
@@ -21,7 +20,7 @@ import { Route as SupportRouteImport } from './routes/support'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as V10RouteImport } from './routes/v10'
 import { Route as V9RouteImport } from './routes/v9'
-import { Route as AdminAdminRouteImport } from './routes/_admin.admin'
+import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
 import { Route as BagsIdRouteImport } from './routes/bags.$id'
 import { Route as PickupVerifyRouteImport } from './routes/pickup.verify'
@@ -32,10 +31,6 @@ import { Route as ApiV2SplatRouteImport } from './routes/api.v2.$'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AdminRoute = AdminRouteImport.update({
-  id: '/_admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AccountDeletionRoute = AccountDeletionRouteImport.update({
@@ -88,10 +83,10 @@ const V9Route = V9RouteImport.update({
   path: '/v9',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AdminAdminRoute = AdminAdminRouteImport.update({
-  id: '/admin',
-  path: '/admin',
-  getParentRoute: () => AdminRoute,
+const AdminIndexRoute = AdminIndexRouteImport.update({
+  id: '/admin/',
+  path: '/admin/',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AdminLoginRoute = AdminLoginRouteImport.update({
   id: '/admin/login',
@@ -136,12 +131,12 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/v10': typeof V10Route
   '/v9': typeof V9Route
-  '/admin': typeof AdminAdminRoute
   '/admin/login': typeof AdminLoginRoute
   '/bags/$id': typeof BagsIdRoute
   '/pickup/verify': typeof PickupVerifyRoute
   '/reserve/$id': typeof ReserveIdRoute
   '/store/$slug': typeof StoreSlugRoute
+  '/admin/': typeof AdminIndexRoute
   '/api/v2/$': typeof ApiV2SplatRoute
 }
 export interface FileRoutesByTo {
@@ -156,18 +151,17 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/v10': typeof V10Route
   '/v9': typeof V9Route
-  '/admin': typeof AdminAdminRoute
   '/admin/login': typeof AdminLoginRoute
   '/bags/$id': typeof BagsIdRoute
   '/pickup/verify': typeof PickupVerifyRoute
   '/reserve/$id': typeof ReserveIdRoute
   '/store/$slug': typeof StoreSlugRoute
+  '/admin': typeof AdminIndexRoute
   '/api/v2/$': typeof ApiV2SplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/_admin': typeof AdminRouteWithChildren
   '/account-deletion': typeof AccountDeletionRoute
   '/explore': typeof ExploreRoute
   '/my-reservations': typeof MyReservationsRoute
@@ -178,12 +172,12 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/v10': typeof V10Route
   '/v9': typeof V9Route
-  '/_admin/admin': typeof AdminAdminRoute
   '/admin/login': typeof AdminLoginRoute
   '/bags/$id': typeof BagsIdRoute
   '/pickup/verify': typeof PickupVerifyRoute
   '/reserve/$id': typeof ReserveIdRoute
   '/store/$slug': typeof StoreSlugRoute
+  '/admin/': typeof AdminIndexRoute
   '/api/v2/$': typeof ApiV2SplatRoute
 }
 export interface FileRouteTypes {
@@ -200,12 +194,12 @@ export interface FileRouteTypes {
     | '/terms'
     | '/v10'
     | '/v9'
-    | '/admin'
     | '/admin/login'
     | '/bags/$id'
     | '/pickup/verify'
     | '/reserve/$id'
     | '/store/$slug'
+    | '/admin/'
     | '/api/v2/$'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -220,17 +214,16 @@ export interface FileRouteTypes {
     | '/terms'
     | '/v10'
     | '/v9'
-    | '/admin'
     | '/admin/login'
     | '/bags/$id'
     | '/pickup/verify'
     | '/reserve/$id'
     | '/store/$slug'
+    | '/admin'
     | '/api/v2/$'
   id:
     | '__root__'
     | '/'
-    | '/_admin'
     | '/account-deletion'
     | '/explore'
     | '/my-reservations'
@@ -241,18 +234,17 @@ export interface FileRouteTypes {
     | '/terms'
     | '/v10'
     | '/v9'
-    | '/_admin/admin'
     | '/admin/login'
     | '/bags/$id'
     | '/pickup/verify'
     | '/reserve/$id'
     | '/store/$slug'
+    | '/admin/'
     | '/api/v2/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AdminRoute: typeof AdminRouteWithChildren
   AccountDeletionRoute: typeof AccountDeletionRoute
   ExploreRoute: typeof ExploreRoute
   MyReservationsRoute: typeof MyReservationsRoute
@@ -268,6 +260,7 @@ export interface RootRouteChildren {
   PickupVerifyRoute: typeof PickupVerifyRoute
   ReserveIdRoute: typeof ReserveIdRoute
   StoreSlugRoute: typeof StoreSlugRoute
+  AdminIndexRoute: typeof AdminIndexRoute
   ApiV2SplatRoute: typeof ApiV2SplatRoute
 }
 
@@ -278,13 +271,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_admin': {
-      id: '/_admin'
-      path: ''
-      fullPath: '/'
-      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/account-deletion': {
@@ -357,12 +343,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof V9RouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_admin/admin': {
-      id: '/_admin/admin'
+    '/admin/': {
+      id: '/admin/'
       path: '/admin'
-      fullPath: '/admin'
-      preLoaderRoute: typeof AdminAdminRouteImport
-      parentRoute: typeof AdminRoute
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AdminIndexRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/admin/login': {
       id: '/admin/login'
@@ -409,19 +395,8 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface AdminRouteChildren {
-  AdminAdminRoute: typeof AdminAdminRoute
-}
-
-const AdminRouteChildren: AdminRouteChildren = {
-  AdminAdminRoute: AdminAdminRoute,
-}
-
-const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
-
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AdminRoute: AdminRouteWithChildren,
   AccountDeletionRoute: AccountDeletionRoute,
   ExploreRoute: ExploreRoute,
   MyReservationsRoute: MyReservationsRoute,
@@ -437,6 +412,7 @@ const rootRouteChildren: RootRouteChildren = {
   PickupVerifyRoute: PickupVerifyRoute,
   ReserveIdRoute: ReserveIdRoute,
   StoreSlugRoute: StoreSlugRoute,
+  AdminIndexRoute: AdminIndexRoute,
   ApiV2SplatRoute: ApiV2SplatRoute,
 }
 export const routeTree = rootRouteImport
