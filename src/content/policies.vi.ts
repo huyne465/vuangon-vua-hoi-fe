@@ -174,9 +174,11 @@ export const policies: PolicyDoc = {
           "t": "ul",
           "items": [
             "Không giới hạn số túi giữ mỗi ngày. Bạn chọn số lượng muốn giữ, miễn là cửa hàng còn túi.",
-            "Sau khi bấm giữ túi, bạn có 5 phút để hoàn tất thanh toán. Đơn chỉ được giữ khi thanh toán thành công. Quá 5 phút chưa thanh toán, đơn tự hủy và túi được mở lại cho người khác.",
-            "Thanh toán thành công, bạn nhận vé gồm mã QR và mã dự phòng. Ứng dụng nhắc bạn trước giờ nhận 30 phút.",
-            "Bạn đến cửa hàng trong khung giờ nhận đã hiển thị và đưa mã cho nhân viên quét. Không trả thêm tiền tại quầy."
+            "Khi giữ túi, bạn chọn một trong hai cách trả: thanh toán online qua cổng thanh toán, hoặc trả tiền mặt tại cửa hàng khi nhận túi.",
+            "Thanh toán online: sau khi bấm giữ túi, bạn có 5 phút để hoàn tất thanh toán. Đơn chỉ được giữ khi thanh toán thành công. Quá 5 phút chưa thanh toán, đơn tự hủy và túi được mở lại cho người khác.",
+            "Trả tiền mặt: đơn được giữ ngay khi bấm giữ túi. Bạn trả đúng số tiền hiển thị trên vé cho nhân viên cửa hàng khi nhận túi.",
+            "Khi đơn được giữ, bạn nhận vé gồm mã QR và mã dự phòng. Ứng dụng nhắc bạn trước giờ nhận 30 phút.",
+            "Bạn đến cửa hàng trong khung giờ nhận đã hiển thị và đưa mã cho nhân viên quét. Đơn đã thanh toán online không phải trả thêm tiền tại quầy."
           ]
         },
         {
@@ -186,9 +188,10 @@ export const policies: PolicyDoc = {
         {
           "t": "ul",
           "items": [
-            "Sau khi bấm giữ túi, bạn có 5 phút để cân nhắc. Nếu không thanh toán trong 5 phút, đơn tự hủy, bạn không mất phí và túi được mở lại cho người khác.",
-            "Sau khi thanh toán thành công, bạn không thể hủy đơn và không được hoàn tiền, trừ các trường hợp tại Mục 5.",
-            "Không đến nhận trong khung giờ (no-show): đơn không được hoàn tiền vì cửa hàng đã chuẩn bị túi cho bạn.",
+            "Thanh toán online: sau khi bấm giữ túi, bạn có 5 phút để cân nhắc. Nếu không thanh toán trong 5 phút, đơn tự hủy, bạn không mất phí và túi được mở lại cho người khác.",
+            "Sau khi thanh toán online thành công, bạn không thể hủy đơn và không được hoàn tiền, trừ các trường hợp tại Mục 5.",
+            "Trả tiền mặt: bạn có thể hủy đơn miễn phí trong ứng dụng đến trước giờ bắt đầu nhận túi.",
+            "Không đến nhận trong khung giờ (no-show): đơn đã thanh toán không được hoàn tiền vì cửa hàng đã chuẩn bị túi cho bạn.",
             "Nếu không đến nhận 3 lần trong 30 ngày, tài khoản bị tạm khóa chức năng giữ túi trong 7 ngày."
           ]
         },
@@ -202,6 +205,7 @@ export const policies: PolicyDoc = {
             "Cửa hàng hết túi, đóng cửa hoặc hủy đơn: bạn được hoàn đủ số tiền.",
             "Túi bị hư, thiếu hoặc khác nhiều so với mô tả: gửi khiếu nại kèm ảnh trong ứng dụng trong vòng 2 giờ sau khi nhận. Sau khi được xác minh, bạn được hoàn đủ số tiền.",
             "Tiền hoàn được trả về tài khoản bạn đã dùng để thanh toán trong 5–7 ngày làm việc, tùy thời gian xử lý của ngân hàng và cổng thanh toán.",
+            "Đơn trả tiền mặt chưa thu tiền trước nên không phát sinh hoàn tiền khi cửa hàng hủy đơn. Với túi lỗi đã trả tiền mặt, VNVH hỗ trợ bạn làm việc với cửa hàng để được hoàn lại.",
             "Trong giai đoạn thử nghiệm dùng VNPAY sandbox, giao dịch là tiền ảo nên không phát sinh hoàn tiền thật."
           ]
         },
@@ -385,16 +389,20 @@ export const policies: PolicyDoc = {
               "a": "Không giới hạn. Bạn giữ bao nhiêu túi tùy thích, miễn là cửa hàng còn túi."
             },
             {
+              "q": "Tôi trả tiền bằng cách nào?",
+              "a": "Khi giữ túi, bạn chọn thanh toán online qua cổng thanh toán hoặc trả tiền mặt tại cửa hàng khi nhận túi."
+            },
+            {
               "q": "Sau khi bấm giữ túi tôi có bao lâu để thanh toán?",
-              "a": "5 phút. Quá thời gian này đơn tự hủy và túi được mở lại cho người khác."
+              "a": "Với thanh toán online: 5 phút. Quá thời gian này đơn tự hủy và túi được mở lại cho người khác. Với trả tiền mặt: đơn được giữ ngay, bạn trả khi nhận túi."
             },
             {
               "q": "Tôi có phải trả thêm tiền tại cửa hàng không?",
-              "a": "Không. Bạn đã thanh toán trước trong ứng dụng, chỉ cần đưa mã QR hoặc mã dự phòng khi nhận."
+              "a": "Nếu đã thanh toán online thì không, bạn chỉ cần đưa mã QR hoặc mã dự phòng khi nhận. Nếu chọn trả tiền mặt, bạn trả đúng số tiền ghi trên vé, không thêm phí."
             },
             {
               "q": "Tôi có thể hủy đơn không?",
-              "a": "Trong 5 phút sau khi bấm giữ túi, nếu bạn chưa thanh toán thì đơn tự hủy, không mất phí. Sau khi đã thanh toán thì không hủy được, trừ khi cửa hàng hết túi, hủy đơn hoặc túi bị lỗi."
+              "a": "Đơn trả tiền mặt: hủy miễn phí trong ứng dụng đến trước giờ bắt đầu nhận. Đơn thanh toán online: trong 5 phút sau khi bấm giữ túi, nếu bạn chưa thanh toán thì đơn tự hủy, không mất phí; sau khi đã thanh toán thì không hủy được, trừ khi cửa hàng hết túi, hủy đơn hoặc túi bị lỗi."
             },
             {
               "q": "Cửa hàng hết túi hoặc túi bị lỗi thì sao?",
@@ -453,7 +461,7 @@ export const policies: PolicyDoc = {
         },
         {
           "t": "p",
-          "text": "Người mua trả trước qua cổng thanh toán có giấy phép. Tiền được giữ đến khi cửa hàng quét mã giao túi, sau đó chuyển cho cửa hàng 7 ngày sau khi giao, theo kỳ hằng tuần. Số tiền chuyển bằng doanh số trừ hoa hồng, tiền hoàn của đơn lỗi do cửa hàng và các khoản thuế khấu trừ theo quy định (nếu có)."
+          "text": "Người mua chọn thanh toán online hoặc trả tiền mặt khi nhận túi. Đơn thanh toán online: người mua trả trước qua cổng thanh toán có giấy phép; tiền được giữ đến khi cửa hàng quét mã giao túi, sau đó chuyển cho cửa hàng 7 ngày sau khi giao, theo kỳ hằng tuần. Đơn trả tiền mặt: cửa hàng thu đúng số tiền ghi trên vé khi giao túi; hoa hồng của các đơn này được đối soát theo kỳ và trừ vào khoản chuyển cho cửa hàng, hoặc cửa hàng chuyển cho VNVH nếu không đủ. Số tiền chuyển bằng doanh số online trừ hoa hồng, tiền hoàn của đơn lỗi do cửa hàng và các khoản thuế khấu trừ theo quy định (nếu có)."
         },
         {
           "t": "h",
@@ -465,7 +473,7 @@ export const policies: PolicyDoc = {
             "Đăng số túi và khung giờ nhận đúng thực tế; cập nhật ngay khi hết hàng.",
             "Chuẩn bị túi đúng mô tả và giá trị đã công bố; ghi rõ thành phần dễ gây dị ứng, chay/mặn.",
             "Bảo đảm chất lượng, vệ sinh và an toàn thực phẩm theo quy định; chịu trách nhiệm với người mua về sản phẩm của mình.",
-            "Quét mã QR hoặc nhập mã dự phòng khi giao túi."
+            "Quét mã QR hoặc nhập mã dự phòng khi giao túi; với đơn trả tiền mặt, chỉ thu đúng số tiền ghi trên vé."
           ]
         },
         {
@@ -475,7 +483,7 @@ export const policies: PolicyDoc = {
         {
           "t": "ul",
           "items": [
-            "Cửa hàng hủy đơn đã thanh toán hoặc hết túi: người mua được hoàn đủ, cửa hàng không nhận tiền cho đơn đó.",
+            "Cửa hàng hủy đơn hoặc hết túi: người mua đã thanh toán online được hoàn đủ, cửa hàng không nhận tiền cho đơn đó.",
             "Túi lỗi được xác minh: số tiền hoàn được trừ vào kỳ thanh toán của cửa hàng.",
             "Hủy từ 3 đơn đã thanh toán trong 30 ngày: cảnh báo và tạm ẩn cửa hàng 7 ngày. Tái phạm hoặc có sự cố an toàn thực phẩm: tạm khóa hoặc chấm dứt hợp tác."
           ]

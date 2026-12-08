@@ -174,9 +174,11 @@ export const policies: PolicyDoc = {
           "t": "ul",
           "items": [
             "There is no daily limit on the number of bags you can reserve. Choose the quantity you want, as long as the store still has bags available.",
-            "After you tap Reserve, you have 5 minutes to complete payment. A reservation is confirmed only when payment succeeds. If payment is not completed within 5 minutes, the order is cancelled automatically and the bag is released to other buyers.",
-            "Once payment succeeds, you receive a ticket with a QR code and a backup code. The app reminds you 30 minutes before pickup.",
-            "Go to the store during the pickup window shown and present your code to be scanned. You pay nothing more at the counter."
+            "When reserving, you choose how to pay: online through the payment gateway, or in cash at the store when you collect the bag.",
+            "Online payment: after you tap Reserve, you have 5 minutes to complete payment. A reservation is confirmed only when payment succeeds. If payment is not completed within 5 minutes, the order is cancelled automatically and the bag is released to other buyers.",
+            "Cash: the reservation is confirmed as soon as you tap Reserve. You pay the exact amount shown on your ticket to the store staff at pickup.",
+            "Once your reservation is confirmed, you receive a ticket with a QR code and a backup code. The app reminds you 30 minutes before pickup.",
+            "Go to the store during the pickup window shown and present your code to be scanned. Orders paid online cost nothing more at the counter."
           ]
         },
         {
@@ -186,9 +188,10 @@ export const policies: PolicyDoc = {
         {
           "t": "ul",
           "items": [
-            "After you tap Reserve, you have 5 minutes to decide. If you do not pay within 5 minutes, the order is cancelled automatically at no cost to you and the bag is released to other buyers.",
-            "Once payment succeeds, the order cannot be cancelled and is not refundable, except in the cases listed in Section 5.",
-            "If you do not collect your bag during the pickup window (no-show), the order is not refunded because the store has already prepared it for you.",
+            "Online payment: after you tap Reserve, you have 5 minutes to decide. If you do not pay within 5 minutes, the order is cancelled automatically at no cost to you and the bag is released to other buyers.",
+            "Once online payment succeeds, the order cannot be cancelled and is not refundable, except in the cases listed in Section 5.",
+            "Cash: you can cancel free of charge in the app until the pickup window starts.",
+            "If you do not collect your bag during the pickup window (no-show), a paid order is not refunded because the store has already prepared it for you.",
             "After 3 no-shows within 30 days, your ability to reserve bags is suspended for 7 days."
           ]
         },
@@ -202,6 +205,7 @@ export const policies: PolicyDoc = {
             "If the store runs out of bags, is closed or cancels your order, you receive a full refund.",
             "If the bag is spoiled, incomplete or significantly different from its description, submit a complaint with photos in the app within 2 hours of pickup. Once verified, you receive a full refund.",
             "Refunds are returned to the account you paid from within 5–7 business days, depending on bank and payment gateway processing times.",
+            "Cash orders are not paid in advance, so nothing is refunded when the store cancels them. For a faulty bag paid in cash, VNVH helps you settle a refund with the store.",
             "During the testing phase using the VNPAY sandbox, transactions use test money, so no real refunds are made."
           ]
         },
@@ -385,16 +389,20 @@ export const policies: PolicyDoc = {
               "a": "There is no limit. Reserve as many bags as you like, as long as the store still has bags available."
             },
             {
+              "q": "How can I pay?",
+              "a": "When reserving, choose online payment through the payment gateway or cash at the store when you collect the bag."
+            },
+            {
               "q": "How long do I have to pay after reserving?",
-              "a": "5 minutes. After that, the order is cancelled automatically and the bag is released to other buyers."
+              "a": "Online payment: 5 minutes. After that, the order is cancelled automatically and the bag is released to other buyers. Cash: the reservation is confirmed at once and you pay at pickup."
             },
             {
               "q": "Do I pay anything at the store?",
-              "a": "No. You pay in advance in the app and just show your QR code or backup code at pickup."
+              "a": "If you paid online, no: just show your QR code or backup code at pickup. If you chose cash, you pay the exact amount on your ticket, with no extra fee."
             },
             {
               "q": "Can I cancel my order?",
-              "a": "If you have not paid within 5 minutes of reserving, the order is cancelled automatically at no cost. Once you have paid, the order cannot be cancelled, unless the store runs out, cancels the order or the bag is faulty."
+              "a": "Cash orders: cancel free of charge in the app until the pickup window starts. Online orders: if you have not paid within 5 minutes of reserving, the order is cancelled automatically at no cost; once you have paid, the order cannot be cancelled, unless the store runs out, cancels the order or the bag is faulty."
             },
             {
               "q": "What if the store runs out or my bag is faulty?",
@@ -453,7 +461,7 @@ export const policies: PolicyDoc = {
         },
         {
           "t": "p",
-          "text": "Buyers pay in advance through a licensed payment gateway. Funds are held until the store scans the ticket at handover and are paid out to the store 7 days after handover, in weekly cycles. The payout equals sales minus commission, refunds for faulty orders caused by the store, and any tax withholding required by law."
+          "text": "Buyers choose online payment or cash at pickup. Online orders: buyers pay in advance through a licensed payment gateway; funds are held until the store scans the ticket at handover and are paid out to the store 7 days after handover, in weekly cycles. Cash orders: the store collects the exact amount on the ticket at handover; commission on these orders is reconciled each cycle and deducted from the store's payout, or paid by the store to VNVH if the payout does not cover it. The payout equals online sales minus commission, refunds for faulty orders caused by the store, and any tax withholding required by law."
         },
         {
           "t": "h",
@@ -465,7 +473,7 @@ export const policies: PolicyDoc = {
             "List an accurate number of bags and pickup windows; update immediately when sold out.",
             "Prepare bags that match the published description and value; clearly state allergens and whether items are vegetarian.",
             "Ensure food quality, hygiene and safety in line with regulations; remain responsible to buyers for your products.",
-            "Scan the QR code or enter the backup code at handover."
+            "Scan the QR code or enter the backup code at handover; for cash orders, collect only the amount shown on the ticket."
           ]
         },
         {
@@ -475,7 +483,7 @@ export const policies: PolicyDoc = {
         {
           "t": "ul",
           "items": [
-            "If a store cancels a paid order or runs out of bags, the buyer receives a full refund and the store is not paid for that order.",
+            "If a store cancels an order or runs out of bags, a buyer who paid online receives a full refund and the store is not paid for that order.",
             "Verified faulty bags: the refunded amount is deducted from the store's next payout.",
             "3 or more cancelled paid orders within 30 days: warning and the store is hidden for 7 days. Repeated breaches or any food safety incident: suspension or termination."
           ]
